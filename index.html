@@ -389,7 +389,7 @@ function terrain(){
    they win over an older tick from another device. */
 const ik=(sec,it)=>it.id?'id:'+it.id:B.date+':'+sec+':'+slug(it.title);
 const mk=m=>B.date+':move:'+m.key;
-const on=k=>!!(ticks[k]&&!ticks[k].off);
+const on=(k,latest)=>!!(ticks[k]&&!ticks[k].off&&(!latest||Date.parse(ticks[k].at)>=Date.parse(latest)));
 const UK=()=>(B.uk&&B.uk.items)||[];
 /* Money: subscriptions from ~/personal-expenses. A Status or Notes change is saved like a tick under
    "money:<id>" with m:{status,notes}; the next build writes it into subscriptions.csv for good. */
@@ -417,9 +417,9 @@ function openLabel(url){
   return null}
 function item(list,i,it,sec){
   const li=el('li');const d=el('div','it'),p=el('p','t');
-  if(sec){const k=ik(sec,it),is=on(k);li.className='tk';
+  if(sec){const k=ik(sec,it),is=on(k,it.latest);li.className='tk';
     const tb=el('button','tick');tb.type='button';tb.setAttribute('aria-pressed',String(is));tb.setAttribute('aria-label',(is?'Mark not done: ':'Mark done: ')+it.title);
-    tb.addEventListener('click',()=>{const v=!on(k);
+    tb.addEventListener('click',()=>{const v=!on(k,it.latest);
       mark(k,v,it.title);
       if(v&&!calm()){tb.setAttribute('aria-pressed','true');li.classList.add('leaving');setTimeout(render,380)}else render()});
     li.append(tb);
@@ -432,7 +432,7 @@ function item(list,i,it,sec){
 }
 // Open items first, then a folded "Done (n)" list that keeps its open state across re-renders.
 function tickList(box,items,sec,doneLine){
-  const open=items.filter(it=>!it.done&&!on(ik(sec,it))),done=items.filter(it=>it.done||on(ik(sec,it)));
+  const open=items.filter(it=>!it.done&&!on(ik(sec,it),it.latest)),done=items.filter(it=>it.done||on(ik(sec,it),it.latest));
   if(open.length){const ol=el('ol');open.forEach((it,i)=>item(ol,i,it,sec));box.append(ol)}
   else box.append(el('p','alldone',doneLine||'All done.'));
   if(done.length){const f=el('details','fold');if(openFolds.has(sec))f.open=true;
@@ -463,16 +463,16 @@ function weekSec(w){
   s.append(ul);return s}
 // Events found in email, waiting for Michelle's yes. The numbers match the Telegram list she answers.
 function mailEvSec(list){
-  const s=el('section');s.append(el('h2',null,B.coverage?'Dates from email':'From your email · add to calendar?'));const ul=el('ul','wk num');
+  const s=el('section');s.append(el('h2',null,'From your email · add to calendar?'));const ul=el('ul','wk num');
   list.forEach(e=>{const li=el('li'),sp=el('span');
     if(e.url&&/^https:\/\//.test(e.url)){const a=el('a',null,e.title);a.href=e.url;a.target='_blank';a.rel='noopener noreferrer';sp.append(a)}else sp.append(e.title);
     sp.append(' · '+e.when+(e.cal&&e.cal!=='Ask'?' · '+e.cal:''));li.append(el('b',null,e.n),sp);ul.append(li)});
-  const n=el('p','note',B.coverage?'Delivery dates are estimates.':'Reply in Telegram with the numbers to add.');s.append(ul,n);return s}
+  const n=el('p','note','Reply in Telegram with the numbers to add.');s.append(ul,n);return s}
 function lineSec(title,text){const s=el('section');s.append(el('h2',null,title),el('p','line',text));return s}
 function calSec(g){
   const s=el('section');s.append(el('h2',null,'Calendar · next 8 days'));
   const evs=B.calendar.filter(e=>groupOf(e)===g);
-  if(!evs.length)s.append(el('p','quiet',B.calendarUnavailable?'iCloud calendar unavailable.':B.coverage?'No matching entries returned by iCloud.':'No '+LABEL[g].toLowerCase()+' events in the next 8 days.'));
+  if(!evs.length)s.append(el('p','quiet',B.calendarUnavailable?'Calendar data unavailable.':B.coverage?'No matching entries on the checked calendars.':'No '+LABEL[g].toLowerCase()+' events in the next 8 days.'));
   else{
     const wrap=el('div','cal');
     [...new Set(evs.map(e=>e.d))].forEach(d=>{const row=el('div','day');row.append(el('div','dl',d));const box=el('div','evs');
@@ -506,7 +506,7 @@ function move(e,g){
   const from=groupOf(e);local[slug(e.title)]=g;store.set('mb-rules',JSON.stringify(local));
   pending={title:e.title,to:g,from};render();
 }
-const left=(items,sec)=>items.filter(it=>!it.done&&!on(ik(sec,it))).length;
+const left=(items,sec)=>items.filter(it=>!it.done&&!on(ik(sec,it),it.latest)).length;
 function counts(){
   const W=B.work,first=B.calendar.length?B.calendar[0].d:null;
   return{today:left(B.clashes,'clash')+left(B.prep.filter(p=>p.url||p.button),'prep'),
@@ -548,10 +548,11 @@ function render(){
     const acts=el('div','acts');B.acts.forEach(a=>{const d=el('div','act');d.append(el('b',null,a.time),el('p',null,a.text));acts.append(d)});P.append(acts);
     const pr=progress();if(pr.total){const g=el('div','progress');g.setAttribute('role','progressbar');g.setAttribute('aria-valuemin','0');g.setAttribute('aria-valuemax',String(pr.total));g.setAttribute('aria-valuenow',String(pr.done));
       g.append(el('p',null,pr.done===pr.total?'All '+pr.total+' to-dos done today':pr.done+' of '+pr.total+' to-dos done'));const bar=el('div','pbar'),fill=el('span');fill.style.width=(100*pr.done/pr.total)+'%';bar.append(fill);g.append(bar);P.append(g)}
-    P.append(listSec('Clashes',B.clashes,B.calendarUnavailable?'iCloud calendar unavailable.':B.coverage?'No overlaps in the returned iCloud times.':'No clashes.','clash'),listSec('Prep',B.prep,null,'prep'));if((B.emailEvents||[]).length)P.append(mailEvSec(B.emailEvents));P.append(weekSec(B.weekAhead));
+    P.append(listSec('Clashes',B.clashes,B.calendarUnavailable?'Calendar data unavailable.':B.coverage?'No overlaps on the checked calendars.':'No clashes.','clash'),listSec('Prep',B.prep,null,'prep'));if((B.emailEvents||[]).length)P.append(mailEvSec(B.emailEvents));P.append(weekSec(B.weekAhead));
   }
   if(cur==='work'){const W=B.work;
-    P.append(listSec('Needs your reply',W.needsReply,B.coverage?'Reply queue unavailable.':'Nobody is waiting on you.','reply'),listSec('Waiting on others',W.waiting,B.coverage?'Waiting queue unavailable.':'Nothing outstanding.','wait'),lineSec('Teams',W.teams),listSec('Deadlines · next two weeks',W.deadlines,null,'deadline'));
+    const mailUnavailable=W.mailAvailable===false||(B.coverage&&W.mailAvailable===undefined);
+    P.append(listSec('Needs your reply',W.needsReply,mailUnavailable?'HKU reply queue unavailable.':'No unanswered requests found.','reply'),listSec('Waiting on others',W.waiting,mailUnavailable?'HKU waiting queue unavailable.':'No unanswered requests you sent.','wait'),lineSec('Teams',W.teams),listSec('Deadlines · next two weeks',W.deadlines,mailUnavailable?'HKU deadlines unavailable.':'No HKU deadlines in the next two weeks.','deadline'));
     const t=el('section');t.append(el('h2',null,'Teaching this week'));const ul=el('ul');ul.style.gap='6px';W.teaching.sessions.forEach(x=>ul.append(el('li','line',x)));t.append(ul);
     if(W.teaching.notes.length){const bx=el('div');bx.style.marginTop='18px';tickList(bx,W.teaching.notes,'teach');t.append(bx)}P.append(t);
     P.append(listSec('Research · feedback system with Nicholas',W.research,null,'research'));
@@ -560,7 +561,7 @@ function render(){
       if(!v.length)bx.append(el('p','quiet',B.coverage?'Not assessed.':'Nothing new.'));else tickList(bx,v,'cic-'+slug(k));r.append(bx);c.append(r)});P.append(c);
     P.append(listSec('Job sweep',W.jobs||[],'No sweep this week.','jobs'),listSec('Field news',W.field,null,'field'),calSec('work'));
   }
-  if(cur==='home')P.append(lineSec(B.coverage?'Amazon deliveries':'Gmail',B.home.gmail),listSec('Personal reminders',B.home.reminders,null,'remind'),calSec('home'));
+  if(cur==='home')P.append(lineSec('Gmail',B.home.gmail),listSec('Personal reminders',B.home.reminders,null,'remind'),calSec('home'));
   if(cur==='activity'){
     const s=el('section');s.append(el('h2',null,'Movement today'));const ul=el('ul');ul.style.gap='12px';
     B.movement.today.forEach(m=>{const lab=el('label','check'+(on(mk(m))?' done':''));const cb=el('input');cb.type='checkbox';cb.checked=on(mk(m));
