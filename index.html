@@ -441,7 +441,7 @@ function tickList(box,items,sec,doneLine){
 }
 function listSec(title,items,empty,sec){
   const s=el('section');s.append(el('h2',null,title));
-  if(!items||!items.length){s.append(el('p','quiet',empty||(B.coverage?'No items reported for this section.':'Nothing here today.')));return s}
+  if(!items||!items.length){s.append(el('p','quiet',empty||(B.calendarSources?'No items reported for this section.':'Nothing here today.')));return s}
   if(sec)tickList(s,items,sec);else{const ol=el('ol');items.forEach((it,i)=>item(ol,i,it));s.append(ol)}
   return s;
 }
@@ -470,10 +470,16 @@ function mailEvSec(list){
   const n=el('p','note','Reply in Telegram with the numbers to add.');s.append(ul,n);return s}
 function lineSec(title,text){const s=el('section');s.append(el('h2',null,title),el('p','line',text));return s}
 function calSec(g){
-  const s=el('section');s.append(el('h2',null,'Calendar · next 8 days'));
-  const evs=B.calendar.filter(e=>groupOf(e)===g);
-  if(!evs.length)s.append(el('p','quiet',B.calendarUnavailable?'Calendar data unavailable.':B.coverage?'No matching entries on the checked calendars.':'No '+LABEL[g].toLowerCase()+' events in the next 8 days.'));
-  else{
+  const home=g==='home',s=el('section');
+  const heading=home&&B.calendarSources?'Home calendar · today and the next 8 days':'Calendar · next 8 days';
+  s.append(el('h2',null,heading));
+  const evs=B.calendar.filter(e=>groupOf(e)===g||(home&&e.icloud===true));
+  const icloud=home&&B.calendarSources?.iCloud;
+  if(B.calendarUnavailable)s.append(el('p','quiet','Calendar data unavailable.'));
+  else if(icloud==='unavailable')s.append(el('p','quiet','iCloud calendar unavailable.'));
+  else if(icloud==='partial')s.append(el('p','quiet','Some iCloud calendars were unavailable.'));
+  else if(!evs.length)s.append(el('p','quiet',B.calendarSources?'No matching entries on the checked calendars.':'No '+LABEL[g].toLowerCase()+' events in the next 8 days.'));
+  if(evs.length){
     const wrap=el('div','cal');
     [...new Set(evs.map(e=>e.d))].forEach(d=>{const row=el('div','day');row.append(el('div','dl',d));const box=el('div','evs');
       evs.filter(e=>e.d===d).forEach(e=>{const r=el('div','ev'),body=el('div','evb'),meta=el('div','evm');r.dataset.g=groupOf(e);if(isPast(e))r.classList.add('past');
@@ -483,12 +489,12 @@ function calSec(g){
         if(e.merged)meta.append(el('span','tag merged',e.merged));
         const sel=el('select');sel.setAttribute('aria-label','Move '+e.title+' to another group');
         const o0=el('option',null,'Move to…');o0.value='';sel.append(o0);
-        GROUPS.filter(x=>x!==g).forEach(x=>{const o=el('option',null,LABEL[x]);o.value=x;sel.append(o)});
+        GROUPS.filter(x=>x!==r.dataset.g).forEach(x=>{const o=el('option',null,LABEL[x]);o.value=x;sel.append(o)});
         sel.addEventListener('change',()=>{if(sel.value)move(e,sel.value)});meta.append(sel);box.append(r)});
       row.append(box);wrap.append(row)});
     s.append(wrap);
   }
-  if(pending&&pending.from===g)s.append(ruleBox());
+  if(pending&&pending.tab===g)s.append(ruleBox());
   s.append(el('p','note','Moving an event changes it on this phone straight away. To make it stick for every future brief, send the rule to the bot.'));
   return s;
 }
@@ -503,8 +509,8 @@ function ruleBox(){
   box.append(row);return box;
 }
 function move(e,g){
-  const from=groupOf(e);local[slug(e.title)]=g;store.set('mb-rules',JSON.stringify(local));
-  pending={title:e.title,to:g,from};render();
+  local[slug(e.title)]=g;store.set('mb-rules',JSON.stringify(local));
+  pending={title:e.title,to:g,tab:cur};render();
 }
 const left=(items,sec)=>items.filter(it=>!it.done&&!on(ik(sec,it),it.latest)).length;
 function counts(){
@@ -542,23 +548,22 @@ function alerts(){
 }
 function render(){
   $('app').dataset.tab=cur;alerts();tabs();const P=$('panel');P.textContent='';P.setAttribute('aria-labelledby','tab-'+cur);
-  if(B.coverage)P.append(lineSec('Source coverage',B.coverage));
   if(cur==='today'){
-    if(!B.coverage)P.append(terrain());
+    if(!B.calendarSources)P.append(terrain());
     const acts=el('div','acts');B.acts.forEach(a=>{const d=el('div','act');d.append(el('b',null,a.time),el('p',null,a.text));acts.append(d)});P.append(acts);
     const pr=progress();if(pr.total){const g=el('div','progress');g.setAttribute('role','progressbar');g.setAttribute('aria-valuemin','0');g.setAttribute('aria-valuemax',String(pr.total));g.setAttribute('aria-valuenow',String(pr.done));
       g.append(el('p',null,pr.done===pr.total?'All '+pr.total+' to-dos done today':pr.done+' of '+pr.total+' to-dos done'));const bar=el('div','pbar'),fill=el('span');fill.style.width=(100*pr.done/pr.total)+'%';bar.append(fill);g.append(bar);P.append(g)}
-    P.append(listSec('Clashes',B.clashes,B.calendarUnavailable?'Calendar data unavailable.':B.coverage?'No overlaps on the checked calendars.':'No clashes.','clash'),listSec('Prep',B.prep,null,'prep'));if((B.emailEvents||[]).length)P.append(mailEvSec(B.emailEvents));P.append(weekSec(B.weekAhead));
+    P.append(listSec('Clashes',B.clashes,B.calendarUnavailable?'Calendar data unavailable.':B.calendarSources?'No overlaps on the checked calendars.':'No clashes.','clash'),listSec('Prep',B.prep,null,'prep'));if((B.emailEvents||[]).length)P.append(mailEvSec(B.emailEvents));P.append(weekSec(B.weekAhead));
   }
   if(cur==='work'){const W=B.work;
-    const mailUnavailable=W.mailAvailable===false||(B.coverage&&W.mailAvailable===undefined);
+    const mailUnavailable=W.mailAvailable===false||(B.calendarSources&&W.mailAvailable===undefined);
     P.append(listSec('Needs your reply',W.needsReply,mailUnavailable?'HKU reply queue unavailable.':'No unanswered requests found.','reply'),listSec('Waiting on others',W.waiting,mailUnavailable?'HKU waiting queue unavailable.':'No unanswered requests you sent.','wait'),lineSec('Teams',W.teams),listSec('Deadlines · next two weeks',W.deadlines,mailUnavailable?'HKU deadlines unavailable.':'No HKU deadlines in the next two weeks.','deadline'));
     const t=el('section');t.append(el('h2',null,'Teaching this week'));const ul=el('ul');ul.style.gap='6px';W.teaching.sessions.forEach(x=>ul.append(el('li','line',x)));t.append(ul);
     if(W.teaching.notes.length){const bx=el('div');bx.style.marginTop='18px';tickList(bx,W.teaching.notes,'teach');t.append(bx)}P.append(t);
     P.append(listSec('Research · feedback system with Nicholas',W.research,null,'research'));
     P.append(listSec('Projects · CiC tasks this week',W.projects||[],W.projectsUnavailable?'Airtable unavailable for this run.':'No project tasks due this week.','projects'));
     const c=el('section');c.append(el('h2',null,'CiC'));Object.entries(W.cic).forEach(([k,v])=>{const r=el('div','slot');r.append(el('b',null,k));const bx=el('div','it');
-      if(!v.length)bx.append(el('p','quiet',B.coverage?'Not assessed.':'Nothing new.'));else tickList(bx,v,'cic-'+slug(k));r.append(bx);c.append(r)});P.append(c);
+      if(!v.length)bx.append(el('p','quiet',B.calendarSources?'Not assessed.':'Nothing new.'));else tickList(bx,v,'cic-'+slug(k));r.append(bx);c.append(r)});P.append(c);
     P.append(listSec('Job sweep',W.jobs||[],'No sweep this week.','jobs'),listSec('Field news',W.field,null,'field'),calSec('work'));
   }
   if(cur==='home')P.append(lineSec('Gmail',B.home.gmail),listSec('Personal reminders',B.home.reminders,null,'remind'),calSec('home'));
